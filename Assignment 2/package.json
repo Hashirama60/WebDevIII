@@ -1,0 +1,20 @@
+{
+  "name": "student-management-api",
+  "version": "1.0.0",
+  "description": "Student Management REST API built with Node.js and Express.js using in-memory array data",
+  "main": "app.js",
+  "scripts": {
+    "start": "node app.js"
+  },
+  "keywords": [
+    "nodejs",
+    "express",
+    "rest-api",
+    "crud",
+    "student-management"
+  ],
+  "license": "ISC",
+  "dependencies": {
+    "express": "^4.21.2"
+  }
+}
