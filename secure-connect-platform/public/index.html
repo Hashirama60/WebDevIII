@@ -1,0 +1,315 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Secure Connect &amp; Communication Platform</title>
+  <style>
+    :root {
+      --bg: #0f172a;
+      --panel: #1e293b;
+      --border: #334155;
+      --text: #e2e8f0;
+      --muted: #94a3b8;
+      --accent: #38bdf8;
+      --success: #22c55e;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding: 24px;
+    }
+    header {
+      max-width: 1120px;
+      margin: 0 auto 20px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      flex-wrap: wrap;
+      gap: 12px;
+    }
+    h1 { font-size: 1.35rem; margin: 0; }
+    .badge {
+      background: #0284c7;
+      color: #fff;
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.8rem;
+    }
+    .grid {
+      max-width: 1120px;
+      margin: 0 auto;
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(320px, 1fr));
+      gap: 16px;
+    }
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    h2 { font-size: 1.05rem; margin: 0 0 4px; color: var(--accent); }
+    input, textarea, button {
+      font: inherit;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      padding: 8px 10px;
+      background: #0f172a;
+      color: var(--text);
+    }
+    button {
+      background: #0284c7;
+      border: none;
+      color: #fff;
+      cursor: pointer;
+      font-weight: 600;
+    }
+    button:hover { background: #0369a1; }
+    button.secondary { background: #334155; }
+    button.danger { background: var(--danger); }
+    .row { display: flex; gap: 8px; flex-wrap: wrap; }
+    .row > * { flex: 1; }
+    .log {
+      background: #020617;
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      height: 200px;
+      overflow-y: auto;
+      font-family: ui-monospace, SFMono-Regular, Consolas, monospace;
+      font-size: 0.85rem;
+      line-height: 1.45;
+    }
+    .note-item {
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 10px;
+      background: #0f172a;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      align-items: flex-start;
+    }
+    .muted { color: var(--muted); font-size: 0.82rem; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>Secure Connect &amp; Communication Platform</h1>
+    <div id="authStatus" class="badge">Not signed in</div>
+  </header>
+
+  <main class="grid">
+    <section class="card">
+      <h2>1. Authentication</h2>
+      <div class="row">
+        <input id="username" placeholder="Username (signup)" />
+        <input id="email" type="email" placeholder="Email" />
+      </div>
+      <input id="password" type="password" placeholder="Password (min 6 chars)" />
+      <div class="row">
+        <button onclick="signup()">Sign Up</button>
+        <button onclick="login()">Log In</button>
+        <button class="secondary" onclick="logout()">Log Out</button>
+      </div>
+      <div id="authMessage" class="muted"></div>
+    </section>
+
+    <section class="card">
+      <h2>2. Protected Notes API</h2>
+      <input id="noteTitle" placeholder="Note title" />
+      <textarea id="noteContent" rows="2" placeholder="Note content"></textarea>
+      <div class="row">
+        <button onclick="createNote()">Create Note</button>
+        <button class="secondary" onclick="loadNotes()">Refresh Notes</button>
+      </div>
+      <div id="notesList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </section>
+
+    <section class="card">
+      <h2>3. Real-Time Chat (Socket.IO)</h2>
+      <div class="row">
+        <input id="chatRoom" value="general" placeholder="Room name" />
+        <input id="chatName" placeholder="Display name (optional)" />
+        <button class="secondary" onclick="joinRoom()">Join Room</button>
+      </div>
+      <div id="chatLog" class="log"></div>
+      <div class="row">
+        <input id="chatInput" placeholder="Type a message..." onkeydown="if(event.key==='Enter')sendMessage()" />
+        <button onclick="sendMessage()">Send</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="/socket.io/socket.io.js"></script>
+  <script>
+    let socket = null;
+    let currentToken = localStorage.getItem('sc_token') || '';
+
+    function appendLog(text) {
+      const log = document.getElementById('chatLog');
+      const line = document.createElement('div');
+      line.textContent = text;
+      log.appendChild(line);
+      log.scrollTop = log.scrollHeight;
+    }
+
+    function connectSocket() {
+      if (socket) socket.disconnect();
+      socket = io({ auth: currentToken ? { token: currentToken } : {} });
+
+      socket.on('connect', () => {
+        appendLog(`[system] Connected (${socket.id})`);
+        joinRoom();
+      });
+
+      socket.on('chatMessage', (data) => {
+        appendLog(`[${data.room}] ${data.sender}: ${data.message}`);
+      });
+
+      socket.on('systemMessage', (data) => {
+        appendLog(`[${data.room}] * ${data.message}`);
+      });
+
+      socket.on('note:event', (data) => {
+        appendLog(`[event] ${data.type}: ${data.title || data.noteId}`);
+      });
+    }
+
+    async function api(path, options = {}) {
+      const headers = { 'Content-Type': 'application/json', ...(options.headers || {}) };
+      if (currentToken) headers.Authorization = `Bearer ${currentToken}`;
+      const res = await fetch(path, { ...options, headers, credentials: 'include' });
+      const data = await res.json().catch(() => ({}));
+      return { status: res.status, ok: res.ok, data };
+    }
+
+    async function refreshProfile() {
+      const res = await api('/api/auth/me');
+      const badge = document.getElementById('authStatus');
+      if (res.ok) {
+        badge.textContent = `${res.data.username} (${res.data.role})`;
+      } else {
+        badge.textContent = 'Not signed in';
+      }
+    }
+
+    async function signup() {
+      const username = document.getElementById('username').value;
+      const email = document.getElementById('email').value;
+      const password = document.getElementById('password').value;
+      const res = await api('/api/auth/signup', {
+        method: 'POST',
+        body: JSON.stringify({ username, email, password }),
+      });
+      document.getElementById('authMessage').textContent = `${res.status}: ${res.data.message || JSON.stringify(res.data)}`;
+    }
+
+    async function login() {
+      const email = document.getElementById('email').value;
+      const username = document.getElementById('username').value;
+      const password = document.getElementById('password').value;
+      const res = await api('/api/auth/login', {
+        method: 'POST',
+        body: JSON.stringify({ email: email || undefined, username: username || undefined, password }),
+      });
+      if (res.ok && res.data.token) {
+        currentToken = res.data.token;
+        localStorage.setItem('sc_token', currentToken);
+        connectSocket();
+        await refreshProfile();
+        await loadNotes();
+      }
+      document.getElementById('authMessage').textContent = `${res.status}: ${res.data.message || ''}`;
+    }
+
+    async function logout() {
+      await api('/api/auth/logout', { method: 'POST' });
+      currentToken = '';
+      localStorage.removeItem('sc_token');
+      document.getElementById('notesList').innerHTML = '';
+      document.getElementById('authMessage').textContent = 'Logged out';
+      await refreshProfile();
+      connectSocket();
+    }
+
+    async function loadNotes() {
+      const res = await api('/api/notes');
+      const list = document.getElementById('notesList');
+      list.innerHTML = '';
+      if (!res.ok) {
+        list.innerHTML = `<div class="muted">${res.status}: ${res.data.message}</div>`;
+        return;
+      }
+      for (const note of res.data) {
+        const el = document.createElement('div');
+        el.className = 'note-item';
+        const info = document.createElement('div');
+        const title = document.createElement('strong');
+        title.textContent = note.title;
+        const body = document.createElement('div');
+        body.className = 'muted';
+        body.textContent = note.content;
+        info.append(title, body);
+
+        const delBtn = document.createElement('button');
+        delBtn.className = 'danger';
+        delBtn.textContent = 'Delete';
+        delBtn.onclick = () => deleteNote(note._id);
+        el.append(info, delBtn);
+        list.appendChild(el);
+      }
+    }
+
+    async function createNote() {
+      const title = document.getElementById('noteTitle').value;
+      const content = document.getElementById('noteContent').value;
+      const res = await api('/api/notes', {
+        method: 'POST',
+        body: JSON.stringify({ title, content }),
+      });
+      if (res.ok) {
+        document.getElementById('noteTitle').value = '';
+        document.getElementById('noteContent').value = '';
+        await loadNotes();
+      } else {
+        alert(`${res.status}: ${res.data.message}`);
+      }
+    }
+
+    async function deleteNote(id) {
+      const res = await api(`/api/notes/${id}`, { method: 'DELETE' });
+      if (res.ok) await loadNotes();
+    }
+
+    function joinRoom() {
+      if (!socket) return;
+      const room = document.getElementById('chatRoom').value.trim() || 'general';
+      const username = document.getElementById('chatName').value.trim() || undefined;
+      socket.emit('joinRoom', { room, username });
+    }
+
+    function sendMessage() {
+      if (!socket) return;
+      const input = document.getElementById('chatInput');
+      const message = input.value.trim();
+      if (!message) return;
+      const room = document.getElementById('chatRoom').value.trim() || 'general';
+      const username = document.getElementById('chatName').value.trim() || undefined;
+      socket.emit('chatMessage', { room, message, username });
+      input.value = '';
+    }
+
+    connectSocket();
+    refreshProfile();
+  </script>
+</body>
+</html>
